@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <title>Cerbos Policy Viewer</title>
+    <style>
+        body { font-family: sans-serif; margin: 20px; }
+        input, button { padding: 6px; margin: 4px 0; }
+        .hidden { display: none; }
+        .container { display: flex; gap: 20px; }
+        .list { width: 40%; border: 1px solid #ccc; border-radius: 4px; }
+        .list-item { padding: 8px; cursor: pointer; border-bottom: 1px solid #eee; }
+        .list-item:hover { background: #f0f0f0; }
+        pre { background: #222; color: #eee; padding: 10px; border-radius: 4px; overflow-x: auto; }
+    </style>
+</head>
+<body>
+<h1>Cerbos Policy Viewer</h1>
+
+<form id="login-form">
+    <label>Server URL: <input type="text" id="server-url" placeholder="http://localhost:3592" size="40" required></label><br>
+    <label>Username: <input type="text" id="username" placeholder="cerbos" required></label><br>
+    <label>Password: <input type="password" id="password"  placeholder="cerbosAdmin" required></label><br>
+    <button type="submit">Connect</button>
+</form>
+
+<div id="app" class="hidden">
+    <h2>Policies</h2>
+    <div class="container">
+        <div class="list" id="policy-list"></div>
+        <div class="details">
+            <h3>Policy Details</h3>
+            <pre id="policy-details">Select a policy to view</pre>
+        </div>
+    </div>
+</div>
+
+<script>
+  const loginForm = document.getElementById("login-form");
+  const app = document.getElementById("app");
+  const policyList = document.getElementById("policy-list");
+  const policyDetails = document.getElementById("policy-details");
+
+  let creds = {};
+
+  loginForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    creds = {
+      serverUrl: document.getElementById("server-url").value,
+      username: document.getElementById("username").value,
+      password: document.getElementById("password").value
+    };
+
+    try {
+      const res = await fetch("/proxy", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...creds,
+          endpoint: "/admin/policies"
+        })
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => null);
+        throw new Error(err?.error || `Status ${res.status}`);
+      }
+      const data = await res.json();
+      if (data.policyIds) {
+        renderPolicyIds(data.policyIds);
+      } else {
+        policyList.textContent = "No policies found.";
+      }
+      loginForm.classList.add("hidden");
+      app.classList.remove("hidden");
+    } catch (err) {
+      alert("Failed to connect: " + err.message);
+    }
+  });
+
+  function renderPolicyIds(ids) {
+    policyList.innerHTML = "";
+    if (!ids || ids.length === 0) {
+      policyList.textContent = "No policies found.";
+      return;
+    }
+    ids.forEach((id) => {
+      const div = document.createElement("div");
+      div.className = "list-item";
+      div.textContent = id;
+      div.onclick = () => fetchPolicyById(id);
+      policyList.appendChild(div);
+    });
+  }
+
+  async function fetchPolicyById(id) {
+    try {
+      const res = await fetch("/proxy", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...creds,
+          endpoint: "/admin/policy",
+          queryParams: { id }  // correct per Cerbos Admin API
+        })
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => null);
+        throw new Error(err?.error || `Status ${res.status}`);
+      }
+      const data = await res.json();
+
+      // API returns { policies: [ { ...full policy... }, ... ] }
+      if (data.policies && Array.isArray(data.policies) && data.policies.length > 0) {
+        policyDetails.textContent = JSON.stringify(data.policies, null, 2);
+      } else {
+        // fallback: maybe response is just a single object
+        policyDetails.textContent = JSON.stringify(data, null, 2);
+      }
+    } catch (err) {
+      alert("Error fetching policy: " + err.message);
+    }
+  }
+
+</script>
+</body>
+</html>
